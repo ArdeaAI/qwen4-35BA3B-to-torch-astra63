@@ -1,2 +1,38 @@
 # qwen4-35BA3B-to-torch-astra63
 Going to see if I can get qwen into torch
+
+I want to try to get Qwen4-35B-A3B translated into a pytorch model. The weights don't matter. I am talking about the actual python code for pytorch for it to have the same model topology, activations, etc. This is an educational repo for me to learn this as I walk through it.
+
+The goal is to be able to see how training works by feeding it material to train on, and then having it do predections from a base-level after pre-training. We will then get into what post-training looks like.
+
+We want to have lots of developer niceties such as it saving model snapshots per run in the ignored `./model/` dir and the helpful results to see with matplotlib graphs in the `./results/` dir. Each of these should be automatically named `YYYYMMDD_HHMMSS-slug-for-run`. The data we use should remain organized in `./datasets/`.
+
+We want to use `uv` and `poethepoet` for running scripts so that I can either run something like `uv run train` with a default dataset, `uv run prompt "my text"`, or `uv run app` which will start a nice TUI using `https://ratatui.rs/` that uses arrow keys, enter, space, and backspace for navigation and selection. The TUI can have 'q' for quit, but it should not override any default terminal behaviors like `ctrl-c` or taking over mouse control/scrolling.
+
+## Project map
+
+The modules below lay out the planned implementation. For now, `uv run app` prints a greeting.
+
+### Walking through the model
+
+Start in [`qwentorch/model/`](qwentorch/model/). The model operates on tensors. Dataset loading, checkpoint files, and terminal interaction stay outside this directory.
+
+| Module | What to look for |
+| --- | --- |
+| [`config.py`](qwentorch/model/config.py) | Full Qwen4 dimensions and a tiny configuration for local experiments with the same building blocks |
+| [`embeddings.py`](qwentorch/model/embeddings.py) | How token IDs and short token sequences become vectors |
+| [`layers.py`](qwentorch/model/layers.py) | Normalization, activations, positional rotations, and gated residuals |
+| [`delta_net.py`](qwentorch/model/delta_net.py) and [`attention.py`](qwentorch/model/attention.py) | How Gated DeltaNet and Qwen Sparse Attention use earlier tokens |
+| [`experts.py`](qwentorch/model/experts.py) | How the router selects experts and combines their outputs with the shared expert |
+| [`decoder.py`](qwentorch/model/decoder.py) and [`mtp.py`](qwentorch/model/mtp.py) | How decoder layers produce next-token scores and how multi-token prediction extends them |
+| [`vision.py`](qwentorch/model/vision.py) and [`multimodal.py`](qwentorch/model/multimodal.py) | How visual inputs become embeddings and enter the decoder alongside text |
+
+### Running experiments
+
+Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
+
+- `data.py` turns material from `datasets/` into batches for `train.py` and `posttrain.py`.
+- `runs.py` manages snapshots in `model/` and metrics in `results/`. Both directories use the same run name. `plotting.py` turns those metrics into graphs.
+- `generate.py` uses a trained model to continue a prompt.
+
+The root `datasets/`, `model/`, and `results/` directories are local and ignored by Git. Run `uv run poe devops` to lint, type-check, and run the [tests](tests/).
