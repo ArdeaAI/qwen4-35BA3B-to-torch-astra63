@@ -21,12 +21,14 @@ def activation(name: str) -> nn.Module:
             raise ValueError(f"Unsupported activation {name!r}.")
 
 
-def projection(input_width: int, output_width: int, config: TextConfigType) -> nn.Linear:
+def projection(input_width: int, output_width: int, config: TextConfigType, *, bias: bool = False) -> nn.Linear:
     """
-    Create a bias-free text projection with Qwen's weight initialization.
+    Create a text projection with Qwen's weight initialization.
     """
-    layer = nn.Linear(input_width, output_width, bias=False)
+    layer = nn.Linear(input_width, output_width, bias=bias)
     nn.init.normal_(layer.weight, std=config.initializer_range)
+    if layer.bias is not None:
+        nn.init.zeros_(layer.bias)
     return layer
 
 

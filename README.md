@@ -61,6 +61,14 @@ At each token, the layer retains a learned fraction of the previous state. It us
 The [three-token test](tests/test_delta_net.py#L12) walks through the [recurrent rule](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L384-L448) with simple numbers.
 At the second token, the retained state predicts 1 and the target is 6. With a write rate of 0.5, the prediction becomes `1 + 0.5 × (6 - 1) = 3.5`.
 
+### How Qwen Sparse Attention selects tokens
+
+The [indexer](qwentorch/model/attention.py) groups valid tokens into blocks of four. It averages each block's keys, normalizes the result, and applies the rotary position of the block's first token.
+Each query ranks the completed blocks. Attention reads individual keys and values from the selected blocks plus the visible part of the unfinished block.
+
+In the [tiny example](tests/test_attention.py#L32), token 35 can see eight complete blocks and three more tokens. At token 36 the ninth block is complete, so the indexer picks eight of the nine blocks and attention reads 32 tokens.
+Ties favor earlier blocks. The [reference selection rule](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L1180-L1243) returns integer positions, so the attention loss alone cannot train the indexer's ranking weights.
+
 ### Running experiments
 
 Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
