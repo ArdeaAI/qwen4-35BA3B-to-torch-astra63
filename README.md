@@ -44,6 +44,15 @@ for config in (FULL_CONFIG, TINY_CONFIG):
     print(text.num_hidden_layers, text.hidden_size, text.layer_types[:4])
 ```
 
+### Following a token through the model
+
+In the tiny model, each token ID selects a 64-number vector. The decoder starts with four copies of that vector, one per residual stream.
+[`GatedResidual`](qwentorch/model/layers.py) mixes the streams into a single input for a block. After the block runs, `inject_residual` adds its output back to each stream with a separate learned gate.
+
+Layer 2 also uses [`PerLayerEmbedding`](qwentorch/model/embeddings.py). For the sequence `A B C`, the token at `C` looks up features for both `B C` and `A B C`.
+The [n-gram hash](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L746-L904) stops looking back at an end-of-sequence token.
+Each stream gates the resulting features before a causal convolution adds local context.
+
 ### Running experiments
 
 Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
