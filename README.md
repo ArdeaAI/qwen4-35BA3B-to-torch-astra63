@@ -53,6 +53,14 @@ Layer 2 also uses [`PerLayerEmbedding`](qwentorch/model/embeddings.py). For the 
 The [n-gram hash](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L746-L904) stops looking back at an end-of-sequence token.
 Each stream gates the resulting features before a causal convolution adds local context.
 
+### How Gated DeltaNet remembers earlier tokens
+
+In [`GatedDeltaNet`](qwentorch/model/delta_net.py), each value head keeps a matrix that maps keys to predicted values. The tiny model has eight of these matrices per layer, each 16 by 16.
+At each token, the layer retains a learned fraction of the previous state. It uses the current key to predict a value, writes a fraction of the prediction error back into the matrix, then reads the updated state with the query.
+
+The [three-token test](tests/test_delta_net.py#L12) walks through the [recurrent rule](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L384-L448) with simple numbers.
+At the second token, the retained state predicts 1 and the target is 6. With a write rate of 0.5, the prediction becomes `1 + 0.5 × (6 - 1) = 3.5`.
+
 ### Running experiments
 
 Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
