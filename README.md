@@ -27,6 +27,23 @@ Start in [`qwentorch/model/`](qwentorch/model/). The model operates on tensors. 
 | [`decoder.py`](qwentorch/model/decoder.py) and [`mtp.py`](qwentorch/model/mtp.py) | How decoder layers produce next-token scores and how multi-token prediction extends them |
 | [`vision.py`](qwentorch/model/vision.py) and [`multimodal.py`](qwentorch/model/multimodal.py) | How visual inputs become embeddings and enter the decoder alongside text |
 
+### Comparing the configurations
+
+[`FULL_CONFIG`](qwentorch/model/config.py) follows [Qwen's published dimensions](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/config.json).
+Its 40 decoder layers repeat a four-layer pattern ten times. Three Gated DeltaNet layers lead into one Qwen Sparse Attention layer.
+The checkpoint calls that fourth layer `full_attention`. We follow the [Transformers implementation](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/configuration_qwen4_moe.py#L197-L201) and call it `indexed_attention` because an indexer selects which blocks to attend to.
+
+`TINY_CONFIG` keeps one repetition, reduces the hidden width from 2,048 to 64, and allows up to 512 tokens.
+You can inspect either configuration without allocating weights.
+
+```python
+from qwentorch.model.config import FULL_CONFIG, TINY_CONFIG
+
+for config in (FULL_CONFIG, TINY_CONFIG):
+    text = config.text_config
+    print(text.num_hidden_layers, text.hidden_size, text.layer_types[:4])
+```
+
 ### Running experiments
 
 Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
