@@ -77,6 +77,31 @@ In the [three-expert test](tests/test_experts.py#L12), the router gives one toke
 The layer groups tokens by their selected experts, runs each group through its expert's SwiGLU projections, and adds the weighted results back in token order.
 Every token also passes through a [shared expert](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L724-L743). A separate sigmoid gate decides how much of that output to add.
 
+### Predicting the next token and the one after it
+
+In [`TextDecoder`](qwentorch/model/decoder.py), each [decoder layer](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L1521-L1571) updates the four streams twice, once through attention and once through the experts.
+The final mixer reads one vector from those streams. The vocabulary head turns it into one score per possible next token.
+
+For the sequence `A B C D`, the main prediction at `A` targets `B`. With `mtp_steps=1`, [multi-token prediction](qwentorch/model/mtp.py) takes the streams at `A` and the actual embedding of `B` to predict `C`.
+It [normalizes the four streams together](https://github.com/sgl-project/sglang/blob/1b5b534b96e781445383baf7dbeebfb4e1bcefa9/python/sglang/srt/models/qwen4_exp_mtp.py#L110-L120), projects each one, and adds the projected token embedding to all four.
+The result passes through a separate sparse attention layer and its experts, then a separate mixer and the same vocabulary head.
+
+```python
+import torch
+
+from qwentorch.model.config import TINY_CONFIG
+from qwentorch.model.decoder import TextDecoder
+
+model = TextDecoder(TINY_CONFIG.text_config)
+tokens = torch.tensor([[65, 66, 67, 68]])
+output = model(tokens, mtp_steps=1)
+print(output.logits.shape)  # [1, 4, 261]
+print(output.mtp_logits[0].shape)  # [1, 3, 261]
+```
+
+Each additional step reuses the auxiliary layer and consumes one more known token. By default, `mtp_steps=0` runs only the main decoder.
+The [loss example](tests/test_decoder.py#L14) drops the last prediction from each output because its target falls beyond the input sequence.
+
 ### Running experiments
 
 Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
