@@ -22,6 +22,7 @@ dependencies = [
 
 [project.scripts]
 app = "qwentorch.main:main"
+prompt = "qwentorch.main:prompt"
 train = "qwentorch.main:train"
 # uv run poe lint
 # uv run poe format
@@ -30,6 +31,7 @@ train = "qwentorch.main:train"
 # uv run poe devops
 
 [tool.poe.tasks]
+prompt = "prompt"
 train = "train"
 lint = "ruff check ."
 format = "ruff format ."

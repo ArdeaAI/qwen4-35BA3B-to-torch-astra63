@@ -181,7 +181,7 @@ It counts every real target once and ignores padding. Lower loss and higher accu
 
 ### Inspecting a run
 
-[`create_run`](qwentorch/runs.py#L39) pairs two directories under a name such as `20261213_124735-first-story`. The slug defaults to the dataset name. A numeric suffix keeps runs separate if a name is already taken.
+[`create_run`](qwentorch/runs.py#L41) pairs two directories under a name such as `20261213_124735-first-story`. The slug defaults to the dataset name. A numeric suffix keeps runs separate if a name is already taken.
 
 | File | Contents |
 | --- | --- |
@@ -189,7 +189,25 @@ It counts every real target once and ignores padding. Lower loss and higher accu
 | `results/<run>/run.json` | Run settings and per-epoch step count, scored token count, next-token loss and accuracy |
 | `results/<run>/training.png` | [Matplotlib graphs](qwentorch/plotting.py#L13) of loss and accuracy from epoch zero through the final epoch |
 
-Pass a snapshot path to [`load_checkpoint`](qwentorch/runs.py#L102) to restore the decoder in evaluation mode on the CPU. The snapshots omit optimizer state, so each `uv run train` starts a fresh experiment.
-Prompting, the terminal interface and supervised fine-tuning are planned in later phases.
+Pass a snapshot path to [`load_checkpoint`](qwentorch/runs.py#L104) to restore the decoder in evaluation mode on the CPU. The snapshots omit optimizer state, so each `uv run train` starts a fresh experiment.
+
+### Continuing a prompt
+
+After training, try the opening of the example story.
+
+```sh
+uv run prompt "At dawn the red train" --max-new-tokens 20
+uv run prompt "At dawn the red train" --temperature 0.7 --top-k 5 --seed 7
+```
+
+The [prompt command](qwentorch/main.py#L45) prints the prompt and continuation to standard output and the checkpoint path to standard error.
+It selects the [highest numbered epoch in the newest run with a snapshot](qwentorch/runs.py#L125). To compare epochs, pass `--checkpoint` with the path to a specific `.pt` file.
+
+[`generate`](qwentorch/generate.py#L54) reads the scores at the last position, appends one byte, and runs the decoder again with the most recent 512 tokens.
+It stops at the text boundary or after 64 new bytes by default. Vision tokens are excluded. Invalid or incomplete UTF-8 bytes appear as escapes such as `\xc3`.
+
+At temperature zero, the decoder picks the highest score. A positive temperature enables sampling.
+The second command samples from the five highest scores with a fixed seed so you can repeat the experiment.
+The tiny model predicts continuations of the training text. Supervised instruction tuning comes later.
 
 The root `datasets/`, `model/`, and `results/` directories are local and ignored by Git. Run `uv run poe devops` to lint, type-check, and run the [tests](tests/).

@@ -28,8 +28,8 @@ class ByteTokenizer:
     def encode(self, text: str) -> list[int]:
         return list(text.encode("utf-8"))
 
-    def decode(self, tokens: Sequence[int]) -> str:
-        return bytes(tokens).decode("utf-8")
+    def decode(self, tokens: Sequence[int], *, errors: str = "strict") -> str:
+        return bytes(tokens).decode("utf-8", errors=errors)
 
 
 class Qwen4Tokenizer:

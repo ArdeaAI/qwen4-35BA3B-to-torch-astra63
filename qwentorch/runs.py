@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
+from pickle import UnpicklingError
+from struct import error as StructError
 from tempfile import TemporaryDirectory
 
 import torch
@@ -103,13 +105,43 @@ def load_checkpoint(path: Path) -> TextDecoder:
     """
     Restore a tiny text decoder on the CPU, ready for prediction.
     """
-    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    try:
+        checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    except (EOFError, IndexError, StructError, UnpicklingError, RuntimeError) as error:
+        raise ValueError(f"Cannot read checkpoint {path}.") from error
     config = TINY_CONFIG.text_config
     if not isinstance(checkpoint, dict) or checkpoint.get("tokenizer") != "utf-8-bytes" or checkpoint.get("config") != asdict(config):
         raise ValueError(f"Incompatible tokenizer or decoder configuration in {path}.")
+    if not isinstance(checkpoint.get("model"), dict):
+        raise ValueError(f"Missing decoder weights in checkpoint {path}.")
     model = TextDecoder(config)
-    model.load_state_dict(checkpoint["model"])
+    try:
+        model.load_state_dict(checkpoint["model"])
+    except RuntimeError as error:
+        raise ValueError(f"Incompatible decoder weights in checkpoint {path}.") from error
     return model.eval()
+
+
+def latest_checkpoint() -> Path:
+    """
+    Select the highest numbered epoch in the newest timestamped run containing a snapshot.
+    """
+    candidates = []
+    for directory in Path("model").glob("*"):
+        if not directory.is_dir() or not re.fullmatch(r"[0-9]{8}_[0-9]{6}-.+", directory.name):
+            continue
+        epochs = []
+        for path in directory.glob("epoch-*.pt"):
+            match = re.fullmatch(r"epoch-([0-9]+)\.pt", path.name)
+            if match and path.is_file():
+                epochs.append((int(match[1]), path))
+        if epochs:
+            _, latest = max(epochs)
+            # Runs can share a timestamp down to the second.
+            candidates.append((directory.name[:15], latest.stat().st_mtime_ns, latest))
+    if not candidates:
+        raise FileNotFoundError("No snapshots found under model/. Run 'uv run train' first or specify --checkpoint.")
+    return max(candidates)[2]
 
 
 def save_report(run: RunType, settings: dict[str, object], history: list[EpochMetricsType]) -> None:
