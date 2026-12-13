@@ -12,6 +12,7 @@ dependencies = [
     "poethepoet",
     "pytest",
     "ruff",
+    "tiktoken",
     "torch",
     "ty",
 ]

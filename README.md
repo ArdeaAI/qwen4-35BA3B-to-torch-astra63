@@ -131,6 +131,34 @@ Both spatial dimensions must be multiples of 8 for the tiny model or 32 for the 
 For a video, give each pair of frames its own [group of video placeholders](tests/test_multimodal.py#L49), separated by text or vision boundary tokens.
 The encoder repeats the last frame if the frame count is odd.
 
+### Turning text into next-token targets
+
+[`TextDataset`](qwentorch/data.py) copies the [example story](qwentorch/example.txt) to `datasets/example.txt` on first use. You can edit that copy or pass a path to a UTF-8 file or a directory of `.txt` files.
+Each file is a separate document. The loader keeps the tokenized documents in memory and reads files in name order. A seed shuffles the windows reproducibly for one pass through the dataset.
+
+```python
+from qwentorch.data import ByteTokenizer, TextDataset
+
+dataset = TextDataset(sequence_length=32)
+batch = next(dataset.batches(batch_size=2, seed=7))
+print(batch.input_ids.shape)  # [2, 32]
+print(ByteTokenizer().encode("Aé"))  # [65, 195, 169]
+```
+
+The tiny model uses one token per UTF-8 byte. ID 256 marks both ends of a document.
+The [window test](tests/test_data.py#L34) uses the file `ABCD` with a sequence length of three.
+
+| Window | Input IDs | Next-token targets | Attention mask |
+| --- | --- | --- | --- |
+| First | `256, 65, 66` | `65, 66, 67` | `1, 1, 1` |
+| Second | `67, 68, 256` | `68, 256, -100` | `1, 1, 0` |
+
+The first window predicts `C` (67). The next one starts with `C` to predict `D`. The final input slot is padding, so its mask is zero and PyTorch cross entropy ignores its target of -100.
+The main logits align directly with `batch.targets`. The first auxiliary prediction aligns with `batch.targets[:, 1:]`.
+
+For the full model, save [Qwen's pinned vocabulary](https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/c93e56b88723044caa5fb44d752795e41f7a0cc8/tiktoken.model) locally and pass `tokenizer=Qwen4Tokenizer(Path("datasets/tiktoken.model"))` to `TextDataset`.
+The tokenizer verifies the file's SHA-256 digest and treats special-token spellings in the source as ordinary text.
+
 ### Running experiments
 
 Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
