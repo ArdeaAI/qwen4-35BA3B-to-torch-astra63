@@ -85,7 +85,7 @@ def atomic_output(path: Path, *, replace: bool = False) -> Generator[Path]:
             path.hardlink_to(temporary)
 
 
-def save_checkpoint(path: Path, model: TextDecoder, *, epoch: int) -> None:
+def save_checkpoint(path: Path, model: TextDecoder, *, epoch: int, steps: int | None = None) -> None:
     """
     Save the decoder weights and the settings needed to interpret them, independent of the training process.
     """
@@ -97,6 +97,8 @@ def save_checkpoint(path: Path, model: TextDecoder, *, epoch: int) -> None:
         "tokenizer": "utf-8-bytes",
         "model": model.state_dict(),
     }
+    if steps is not None:
+        checkpoint["steps"] = steps
     with atomic_output(path) as temporary:
         torch.save(checkpoint, temporary)
 

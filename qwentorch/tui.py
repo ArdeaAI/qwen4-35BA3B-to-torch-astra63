@@ -155,7 +155,8 @@ class App:
         selected = 0
         while True:
             dataset = str(config.dataset) if config.dataset else ""
-            choices = ["Start training", f"Dataset    {dataset or default_dataset}", f"Epochs     {config.epochs}"]
+            epoch_label = str(config.epochs) if config.steps is None else f"{config.epochs} (overridden)"
+            choices = ["Start training", f"Dataset    {dataset or default_dataset}", f"Epochs     {epoch_label}", f"Steps      {config.steps or 'Use epochs'}"]
             choice = self._menu(title, description, choices, selected)
             if choice is None:
                 return False
@@ -166,11 +167,17 @@ class App:
                     if path is not None:
                         config = replace(config, dataset=Path(path) if path else None)
                 elif choice == 2:
-                    epochs = self._edit("Epochs", "How many passes through the training text?", str(config.epochs))
+                    epochs = self._edit("Epochs", "Passes through the training text. Setting epochs clears the step override.", str(config.epochs))
                     if epochs is not None:
                         if not epochs.isdecimal():
                             raise ValueError("Enter a positive whole number of epochs.")
-                        config = replace(config, epochs=int(epochs))
+                        config = replace(config, epochs=int(epochs), steps=None)
+                elif choice == 3:
+                    steps = self._edit("Steps", "Total optimizer updates. Leave blank to use epochs.", str(config.steps or ""))
+                    if steps is not None:
+                        if steps and not steps.isdecimal():
+                            raise ValueError("Enter a positive whole number of steps.")
+                        config = replace(config, steps=int(steps) if steps else None)
                 else:
                     self._run_training(config, checkpoint)
                     return True
@@ -180,21 +187,27 @@ class App:
     def _run_training(self, config: TrainingConfigType, checkpoint: Path | None) -> None:
         title = "Training" if checkpoint is None else "Fine-tuning"
         columns = "Epoch   Steps      Loss   Accuracy"
-        scores = []
+        scores: list[str] = []
+
+        def show_progress(completed: int) -> None:
+            total = f"{config.steps} steps" if config.steps is not None else str(config.epochs)
+            table = "\n".join(reversed(scores))
+            self._progress(f"{title}   {completed} / {total}", f"{columns}\n{table}")
 
         def on_epoch(row: EpochMetricsType) -> None:
             scores.append(f"{row.epoch:>5}  {row.steps:>6}  {row.loss:>8.4f}  {row.accuracy:>9.2%}")
-            table = "\n".join(reversed(scores))
-            self._progress(f"{title}   {row.epoch} / {config.epochs}", f"{columns}\n{table}")
+            show_progress(row.steps if config.steps is not None else row.epoch)
 
+        on_step = show_progress if config.steps is not None else None
         if checkpoint is None:
             self._progress(title, "Scoring the untrained decoder…")
-            run = pretrain(config, on_epoch=on_epoch)
+            run = pretrain(config, on_epoch=on_epoch, on_step=on_step)
         else:
             self._progress(title, "Scoring the base decoder on the responses…")
-            run = posttrain(config, checkpoint=checkpoint, on_epoch=on_epoch)
+            run = posttrain(config, checkpoint=checkpoint, on_epoch=on_epoch, on_step=on_step)
         paths = f"Checkpoints   {run.model_dir}\nMetrics       {run.results_dir}/run.json\nGraph         {run.results_dir}/training.png"
-        self._message("Training complete", "\n".join([paths, "", columns, *scores]))
+        summary = reversed(scores) if config.steps is not None else scores
+        self._message("Training complete", "\n".join([paths, "", columns, *summary]))
 
     def _snapshots(self, *, fine_tune: bool) -> None:
         title = "Fine-tune" if fine_tune else "Prompt"

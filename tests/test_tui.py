@@ -57,9 +57,36 @@ def test_training_requires_confirmation_and_uses_the_chosen_settings(tmp_path: P
     )
     report = json.loads(next(Path("results").glob("*-short/run.json")).read_text())
     assert report["settings"]["dataset"] == "short.txt"
+    assert report["settings"]["steps"] is None
     assert [row["epoch"] for row in report["metrics"]] == [0, 1]
     assert "training.png" in screens[-1]
     assert "epoch-0001.pt" in _play(key.down(), key.enter(), key.char("q"))[-1]
+
+
+@pytest.mark.parametrize("fine_tune", [False, True])
+def test_steps_are_validated_shown_and_optional_in_both_training_menus(fine_tune: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    key = tui.KeyCode
+    start = [key.enter()]
+    if fine_tune:
+        base = Path("model/20261213_120000-example/epoch-0001.pt")
+        base.parent.mkdir(parents=True)
+        base.touch()
+        start = [key.up(), key.enter(), key.enter()]
+    set_steps = [*start, key.up(), key.enter(), *map(key.char, "37"), key.enter()]
+    confirm = [key.down(), key.enter(), key.char("q")]
+    with patch.object(app.App, "_run_training") as train:
+        screens = _play(*set_steps, key.enter(), key.char("x"), key.enter(), key.enter(), *confirm)
+        assert any("positive whole number of steps" in screen for screen in screens)
+        assert "Steps      37" in screens[-3]
+        assert "overridden" in screens[-3]
+        assert train.call_args.args[0].steps == 37
+
+        screens = _play(*set_steps, key.enter(), key.backspace(), key.backspace(), key.enter(), *confirm)
+        assert "Use epochs" in screens[-3]
+        config = train.call_args.args[0]
+        assert config.steps is None
+        assert config.epochs == (16 if fine_tune else 8)
 
 
 def test_prompt_uses_the_selected_epoch_and_edits_literal_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,11 +149,13 @@ def test_fine_tuning_uses_the_selected_snapshot_and_preserves_local_examples(tmp
         key.down(),
         key.enter(),
         key.up(),
+        key.up(),
         key.enter(),
         key.backspace(),
         key.backspace(),
         key.char("1"),
         key.enter(),
+        key.down(),
         key.down(),
         key.enter(),
         key.backspace(),
@@ -137,4 +166,6 @@ def test_fine_tuning_uses_the_selected_snapshot_and_preserves_local_examples(tmp
     assert dataset.read_text() == record
     report = json.loads(next(Path("results").glob("*/run.json")).read_text())
     assert report["settings"]["checkpoint"] == str(first)
+    assert report["settings"]["steps"] is None
+    assert report["settings"]["epochs"] == 1
     assert report["metrics"][-1]["tokens"] == 2

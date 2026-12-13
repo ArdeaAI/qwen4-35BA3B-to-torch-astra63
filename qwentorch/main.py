@@ -40,6 +40,7 @@ def _train(*, supervised: bool) -> None:
         parser.add_argument("--dataset", type=Path, help="UTF-8 file or directory of .txt files. Omit to use datasets/example.txt.")
     parser.add_argument("--name", help="Run name after the timestamp. Derived from the dataset name by default.")
     parser.add_argument("--epochs", type=int, default=defaults.epochs, help="Passes through the training corpus.")
+    parser.add_argument("--steps", type=int, help="Total optimizer updates. Overrides --epochs, repeating the dataset as needed.")
     parser.add_argument("--batch-size", type=int, default=defaults.batch_size, help="Examples per optimizer step.")
     parser.add_argument("--sequence-length", type=int, default=defaults.sequence_length, help="Maximum input tokens per example.")
     parser.add_argument("--learning-rate", type=float, default=defaults.learning_rate, help="AdamW learning rate.")
@@ -49,19 +50,25 @@ def _train(*, supervised: bool) -> None:
     checkpoint = args.pop("checkpoint", None)
     console = Console()
 
+    def show_step(completed: int) -> None:
+        console.print(f"Steps {completed}/{config.steps}", end="\r")
+
     def show_scores(row: EpochMetricsType) -> None:
-        console.print(f"Epoch {row.epoch:>3}    Steps {row.steps:>5}    Loss {row.loss:.4f}    Accuracy {row.accuracy:>6.2%}")
+        total = f"/{config.steps}" if config.steps is not None else ""
+        console.print(f"Epoch {row.epoch:>3}    Steps {row.steps:>5}{total}    Loss {row.loss:.4f}    Accuracy {row.accuracy:>6.2%}")
 
     try:
         config = TrainingConfigType(**args)
+        console.print(f"Total steps  {config.steps}" if config.steps is not None else f"Epochs  {config.epochs}")
+        on_step = show_step if config.steps is not None and console.is_terminal else None
         if supervised:
             checkpoint = checkpoint or latest_checkpoint()
             console.print(f"Base checkpoint  {checkpoint}", markup=False, highlight=False)
             console.print(f"Tiny decoder on {config.device} · Response and end-token scores", style="bold")
-            run = fine_tune(config, checkpoint=checkpoint, on_epoch=show_scores)
+            run = fine_tune(config, checkpoint=checkpoint, on_epoch=show_scores, on_step=on_step)
         else:
             console.print(f"Tiny decoder on {config.device} · Next-token scores on the training corpus", style="bold")
-            run = pretrain(config, on_epoch=show_scores)
+            run = pretrain(config, on_epoch=show_scores, on_step=on_step)
     except (ValueError, OSError, FloatingPointError) as error:
         parser.error(str(error))
     console.print(f"Checkpoints  {run.model_dir}")

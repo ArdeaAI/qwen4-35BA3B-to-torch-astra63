@@ -1,9 +1,10 @@
 """
-Train the text decoder on next-token targets and score each completed epoch.
+Train the text decoder on next-token targets and score each epoch, including a partial last one.
 """
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from itertools import count
 from math import isfinite
 from pathlib import Path
 
@@ -23,6 +24,7 @@ class TrainingConfigType:
     dataset: Path | None = None
     name: str | None = None
     epochs: int = 8
+    steps: int | None = None
     batch_size: int = 4
     sequence_length: int = 32
     learning_rate: float = 0.003
@@ -30,6 +32,8 @@ class TrainingConfigType:
     device: str = "cpu"
 
     def __post_init__(self) -> None:
+        if self.steps is not None and (type(self.steps) is not int or self.steps < 1):
+            raise ValueError("steps must be a positive integer.")
         for name, value in (("epochs", self.epochs), ("batch_size", self.batch_size)):
             if type(value) is not int or value < 1:
                 raise ValueError(f"{name} must be a positive integer.")
@@ -79,15 +83,20 @@ def _score(model: TextDecoder, dataset: TextDataset | InstructionDataset, config
     return EpochMetricsType(epoch, steps, tokens, loss_sum / tokens, correct / tokens)
 
 
-def pretrain(config: TrainingConfigType, *, on_epoch: Callable[[EpochMetricsType], None] | None = None) -> RunType:
+def pretrain(
+    config: TrainingConfigType,
+    *,
+    on_epoch: Callable[[EpochMetricsType], None] | None = None,
+    on_step: Callable[[int], None] | None = None,
+) -> RunType:
     """
-    Train a fresh tiny text decoder and save each completed epoch under the same run name.
+    Train a fresh tiny text decoder and save all snapshots under the same run name.
     """
     dataset = TextDataset(config.dataset, sequence_length=config.sequence_length)
     with torch.random.fork_rng(devices=[]):
         torch.default_generator.manual_seed(config.seed)
         model = TextDecoder(TINY_CONFIG.text_config)
-    return fit(model, dataset, config, on_epoch=on_epoch)
+    return fit(model, dataset, config, on_epoch=on_epoch, on_step=on_step)
 
 
 def fit(
@@ -97,9 +106,11 @@ def fit(
     *,
     checkpoint: Path | None = None,
     on_epoch: Callable[[EpochMetricsType], None] | None = None,
+    on_step: Callable[[int], None] | None = None,
 ) -> RunType:
     """
     Start a new optimizer and measure the supplied weights at epoch zero before any updates.
+    A step target replaces the epoch limit. Score and save the final update even mid-epoch.
     """
     model.to(config.device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate)
@@ -112,7 +123,8 @@ def fit(
     history: list[EpochMetricsType] = []
     steps = 0
 
-    for epoch in range(config.epochs + 1):
+    epochs = range(config.epochs + 1) if config.steps is None else count()
+    for epoch in epochs:
         if epoch:
             model.train()
             for batch in dataset.batches(config.batch_size, seed=config.seed + epoch - 1):
@@ -124,14 +136,20 @@ def fit(
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0, error_if_nonfinite=True)
                 optimizer.step()
                 steps += 1
+                if on_step is not None:
+                    on_step(steps)
+                if steps == config.steps:
+                    break
 
         metrics = _score(model, dataset, config, epoch, steps)
         if epoch:
-            save_checkpoint(run.model_dir / f"epoch-{epoch:04d}.pt", model, epoch=epoch)
+            save_checkpoint(run.model_dir / f"epoch-{epoch:04d}.pt", model, epoch=epoch, steps=steps)
         history.append(metrics)
         save_report(run, settings, history)
         if on_epoch is not None:
             on_epoch(metrics)
+        if steps == config.steps:
+            break
 
     plot_training(run.results_dir / "training.png", history, supervised=checkpoint is not None)
     return run

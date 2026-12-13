@@ -1,13 +1,15 @@
 import json
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 import torch
 from torch.nn import functional
+from torch.optim.optimizer import register_optimizer_step_post_hook
 from torch.testing import assert_close
 
+from qwentorch import main
 from qwentorch.data import TextDataset
 from qwentorch.model.config import TINY_CONFIG
 from qwentorch.model.decoder import TextDecoder
@@ -90,6 +92,46 @@ def test_pretraining_learns_and_reports_token_weighted_scores_after_reload(tmp_p
     targets = batch.targets[batch.attention_mask]
     assert history[-1]["loss"] == pytest.approx(functional.cross_entropy(scores, targets).item())
     assert history[-1]["accuracy"] == pytest.approx((scores.argmax(-1) == targets).float().mean().item())
+
+
+@pytest.mark.parametrize("command", ["train", "posttrain"])
+def test_step_override_repeats_the_dataset_and_saves_a_partial_epoch(command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.chdir(tmp_path)
+    # Two batches per pass. Five updates need two full passes and one more batch.
+    args = [command, "--epochs", "1", "--steps", "5", "--batch-size", "1", "--sequence-length", "4"]
+    if command == "train":
+        Path("text.txt").write_text("abcdef")
+        args.extend(["--dataset", "text.txt"])
+        run = main.train
+    else:
+        save_checkpoint(Path("base.pt"), TextDecoder(TINY_CONFIG.text_config), epoch=3, steps=17)
+        Path("pairs.jsonl").write_text('{"instruction":"A","response":"B"}\n' * 2)
+        args.extend(["--dataset", "pairs.jsonl", "--checkpoint", "base.pt"])
+        run = main.posttrain
+    monkeypatch.setattr("sys.argv", args)
+    updates = Mock(return_value=None)
+    with register_optimizer_step_post_hook(updates):
+        run()
+    assert updates.call_count == 5
+    output = capsys.readouterr().out
+    assert output.index("Total steps  5") < output.index("0/5") < output.index("5/5")
+    report = json.loads(next(Path("results").glob("*/run.json")).read_text())
+    assert report["settings"]["steps"] == 5
+    assert [row["steps"] for row in report["metrics"]] == [0, 2, 4, 5]
+    snapshots = sorted(Path("model").glob("*/epoch-*.pt"))
+    assert [torch.load(path, weights_only=True)["steps"] for path in snapshots] == [2, 4, 5]
+
+
+@pytest.mark.parametrize("command", ["train", "posttrain"])
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "abc"])
+def test_invalid_steps_fail_before_loading_data_or_weights(command: str, value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", [command, "--steps", value])
+    with pytest.raises(SystemExit) as error:
+        (main.train if command == "train" else main.posttrain)()
+    assert error.value.code == 2
+    assert "steps" in capsys.readouterr().err.splitlines()[-1]
+    assert not list(tmp_path.iterdir())
 
 
 def test_invalid_settings_and_missing_data_do_not_create_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
