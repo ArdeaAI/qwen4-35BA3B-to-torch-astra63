@@ -28,7 +28,7 @@ class RunType:
 @dataclass(frozen=True)
 class EpochMetricsType:
     """
-    Scores on every non-padding next-token target, measured with the weights fixed.
+    Scores on every supervised next-token target, measured with the weights fixed.
     """
 
     epoch: int

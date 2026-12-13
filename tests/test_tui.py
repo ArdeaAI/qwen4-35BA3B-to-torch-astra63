@@ -7,6 +7,9 @@ import pytest
 
 from qwentorch import main
 from qwentorch import tui as app
+from qwentorch.model.config import TINY_CONFIG
+from qwentorch.model.decoder import TextDecoder
+from qwentorch.runs import save_checkpoint
 
 
 def _play(*keys: tui.KeyCode) -> list[str]:
@@ -100,3 +103,38 @@ def test_app_requires_an_interactive_terminal(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     with pytest.raises(SystemExit, match="interactive terminal"):
         main.main()
+
+
+def test_fine_tuning_uses_the_selected_snapshot_and_preserves_local_examples(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    first = Path("model/20261213_120000-example/epoch-0001.pt")
+    first.parent.mkdir(parents=True)
+    save_checkpoint(first, TextDecoder(TINY_CONFIG.text_config), epoch=1)
+    first.with_name("epoch-0002.pt").touch()
+    dataset = Path("datasets/instructions.jsonl")
+    dataset.parent.mkdir()
+    record = '{"instruction":"A","response":"B"}\n'
+    dataset.write_text(record)
+    key = tui.KeyCode
+    screens = _play(
+        key.up(),
+        key.enter(),
+        key.down(),
+        key.enter(),
+        key.up(),
+        key.enter(),
+        key.backspace(),
+        key.backspace(),
+        key.char("1"),
+        key.enter(),
+        key.down(),
+        key.enter(),
+        key.backspace(),
+        key.char("q"),
+    )
+    assert "Training complete" in screens[-2]
+    assert "Prompt a snapshot" in screens[-1]
+    assert dataset.read_text() == record
+    report = json.loads(next(Path("results").glob("*/run.json")).read_text())
+    assert report["settings"]["checkpoint"] == str(first)
+    assert report["metrics"][-1]["tokens"] == 2

@@ -13,11 +13,12 @@ We want to use `uv` and `poethepoet` for running scripts so that I can either ru
 
 ### Trying a training run in the terminal
 
-Run `uv run app` or `uv run poe app` in an interactive terminal. The [app](qwentorch/tui.py#L26) renders inline with [PyTatui](https://pypi.org/project/pytatui/), the Python bindings for Ratatui. It leaves mouse selection and scrolling to the terminal.
+Run `uv run app` or `uv run poe app` in an interactive terminal. The [app](qwentorch/tui.py#L27) renders inline with [PyTatui](https://pypi.org/project/pytatui/), the Python bindings for Ratatui. It leaves mouse selection and scrolling to the terminal.
 
 1. Choose **Pretrain**. Keep the example story or edit **Dataset** to point to a UTF-8 file or a directory of `.txt` files. Choose **Start training** to run the selected number of epochs on the CPU.
 2. Compare loss and accuracy against epoch zero. Press Backspace to return to the main menu.
 3. Choose **Prompt a snapshot** and select an epoch. Type `At dawn the red train` and press Enter. Press Backspace to try the same prompt with another epoch, or Enter to edit it.
+4. Choose **Fine-tune a snapshot**, select a starting epoch, and choose **Start training**. Try `Which train runs at dawn?` with both the original and fine-tuned snapshots.
 
 Use ↑ and ↓ to move or scroll, Enter or Space to select, Backspace to go back, and `q` to quit.
 While editing, ← and → move the cursor, Backspace deletes, Esc cancels, and spaces and `q` are ordinary text.
@@ -182,7 +183,7 @@ uv run train --help
 Use `--dataset` with your own file or directory. The seed controls initialization and the order of windows in each epoch.
 Use `--device mps` on an Apple GPU or `--device cuda` on a CUDA device.
 
-In [the training loop](qwentorch/train.py#L82), AdamW updates the weights using the sum of two [cross-entropy losses](qwentorch/train.py#L48).
+In [the training loop](qwentorch/train.py#L93), AdamW updates the weights using the sum of two [cross-entropy losses](qwentorch/train.py#L48).
 One scores the next token. The other scores the token after it, given the actual next token. A batch with no second target skips that loss.
 The discrete sparse indexer gets no gradient from these losses. The vision encoder stays outside this text-only run.
 
@@ -210,7 +211,7 @@ uv run prompt "At dawn the red train" --max-new-tokens 20
 uv run prompt "At dawn the red train" --temperature 0.7 --top-k 5 --seed 7
 ```
 
-The [prompt command](qwentorch/main.py#L46) prints the prompt and continuation to standard output and the checkpoint path to standard error.
+The [prompt command](qwentorch/main.py#L72) prints the prompt and continuation to standard output and the checkpoint path to standard error.
 It selects the [highest numbered epoch in the newest run with a snapshot](qwentorch/runs.py#L125). To compare epochs, pass `--checkpoint` with the path to a specific `.pt` file.
 
 [`generate`](qwentorch/generate.py#L54) reads the scores at the last position, appends one byte, and runs the decoder again with the most recent 512 tokens.
@@ -218,6 +219,34 @@ It stops at the text boundary or after 64 new bytes by default. Vision tokens ar
 
 At temperature zero, the decoder picks the highest score. A positive temperature enables sampling.
 The second command samples from the five highest scores with a fixed seed so you can repeat the experiment.
-The tiny model predicts continuations of the training text. Supervised instruction tuning comes later.
+
+### Fine-tuning a snapshot on instructions
+
+After pretraining, run `uv run posttrain` or `uv run poe posttrain`. Both start from the latest snapshot, which can itself be fine-tuned.
+For a repeatable comparison, set `base` to the snapshot you want to start from. Replace the example path with yours.
+
+```sh
+base=model/20261213_124735-example/epoch-0008.pt
+uv run posttrain --checkpoint "$base"
+uv run prompt "Which train runs at dawn?" --compare "$base" --max-new-tokens 10
+```
+
+`--compare` shows the base and selected predictions with the same prompt, token limit and sampling settings. The selected snapshot defaults to the latest epoch. Pass `--checkpoint` to select a different one.
+Now try `What color is the dawn train?` with the same snapshots. The story gives the same answer, but the model has never trained on that wording in the bundled examples.
+
+[Fine-tuning](qwentorch/posttrain.py#L16) starts a fresh AdamW optimizer and saves a separate run. Epoch zero scores the starting weights. The default run makes 16 passes over [three examples](qwentorch/instructions.jsonl) copied to `datasets/instructions.jsonl` on first use.
+The run's `run.json` records the starting checkpoint. Its scores and `training.png` measure how well the model fits those responses.
+
+For your own examples, pass `--dataset path/to/pairs.jsonl`. Write one UTF-8 JSON object per line.
+
+```json
+{"instruction":"Which train runs at dawn?","response":" red"}
+```
+
+[`InstructionDataset`](qwentorch/data.py#L151) joins the two strings exactly as written. The leading space in `" red"` is the first byte the model learns to predict.
+The start token and both strings must fit in `--sequence-length` (512 tokens by default). An oversized pair raises an error with its line number.
+
+The [batching code](qwentorch/data.py#L95) keeps the instruction visible to attention and sets its targets to `-100`. Both losses ignore those targets.
+For this pair, the scorer counts the four bytes of `" red"` and the end token, for five targets in all. The [masking test](tests/test_posttrain.py#L17) walks through the alignment with a multibyte character and padding.
 
 The root `datasets/`, `model/`, and `results/` directories are local and ignored by Git. Run `uv run poe devops` to lint, type-check, and run the [tests](tests/).

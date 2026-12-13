@@ -1,5 +1,5 @@
 """
-Pretrain the language model by predicting the next token in each sequence.
+Train the text decoder on next-token targets and score each completed epoch.
 """
 
 from collections.abc import Callable
@@ -11,7 +11,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional
 
-from qwentorch.data import BatchType, TextDataset
+from qwentorch.data import BatchType, InstructionDataset, TextDataset
 from qwentorch.model.config import TINY_CONFIG
 from qwentorch.model.decoder import TextDecoder
 from qwentorch.plotting import plot_training
@@ -50,7 +50,7 @@ def _training_loss(model: TextDecoder, batch: BatchType, device: str) -> Tensor:
     Give equal weight to next-token prediction and one auxiliary prediction when a second target exists.
     """
     # A one-token tail has no auxiliary labels. Averaging a fully ignored loss would produce NaN.
-    has_second_target = bool(batch.attention_mask[:, 1:].any())
+    has_second_target = bool((batch.targets[:, 1:] != -100).any())
     output = model(batch.input_ids.to(device), attention_mask=batch.attention_mask.to(device), mtp_steps=int(has_second_target))
     targets = batch.targets.to(device)
     loss = functional.cross_entropy(output.logits.transpose(1, 2), targets)
@@ -60,9 +60,9 @@ def _training_loss(model: TextDecoder, batch: BatchType, device: str) -> Tensor:
 
 
 @torch.no_grad()
-def _score(model: TextDecoder, dataset: TextDataset, config: TrainingConfigType, epoch: int, steps: int) -> EpochMetricsType:
+def _score(model: TextDecoder, dataset: TextDataset | InstructionDataset, config: TrainingConfigType, epoch: int, steps: int) -> EpochMetricsType:
     """
-    Score the same corpus before and after each epoch. A short batch contributes only its real tokens.
+    Score the same examples before and after each epoch. Instructions remain visible but have no targets.
     """
     model.eval()
     loss_sum = 0.0
@@ -73,7 +73,7 @@ def _score(model: TextDecoder, dataset: TextDataset, config: TrainingConfigType,
         output = model(batch.input_ids.to(config.device), attention_mask=batch.attention_mask.to(config.device))
         loss_sum += functional.cross_entropy(output.logits.transpose(1, 2), targets, reduction="sum").item()
         correct += int((output.logits.argmax(-1) == targets).sum().item())
-        tokens += int(batch.attention_mask.sum().item())
+        tokens += int((batch.targets != -100).sum().item())
     if not isfinite(loss_sum):
         raise FloatingPointError(f"Non-finite next-token loss after step {steps}.")
     return EpochMetricsType(epoch, steps, tokens, loss_sum / tokens, correct / tokens)
@@ -86,15 +86,33 @@ def pretrain(config: TrainingConfigType, *, on_epoch: Callable[[EpochMetricsType
     dataset = TextDataset(config.dataset, sequence_length=config.sequence_length)
     with torch.random.fork_rng(devices=[]):
         torch.default_generator.manual_seed(config.seed)
-        model = TextDecoder(TINY_CONFIG.text_config).to(config.device)
+        model = TextDecoder(TINY_CONFIG.text_config)
+    return fit(model, dataset, config, on_epoch=on_epoch)
+
+
+def fit(
+    model: TextDecoder,
+    dataset: TextDataset | InstructionDataset,
+    config: TrainingConfigType,
+    *,
+    checkpoint: Path | None = None,
+    on_epoch: Callable[[EpochMetricsType], None] | None = None,
+) -> RunType:
+    """
+    Start a new optimizer and measure the supplied weights at epoch zero before any updates.
+    """
+    model.to(config.device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate)
-    run = create_run(config.name or dataset.source.stem)
+    default_name = dataset.source.stem if checkpoint is None else f"sft-{dataset.source.stem}"
+    run = create_run(config.name or default_name)
     settings = asdict(config) | {"dataset": str(dataset.source), "model": "tiny", "optimizer": "AdamW"}
+    settings["stage"] = "pretrain" if checkpoint is None else "posttrain"
+    if checkpoint is not None:
+        settings["checkpoint"] = str(checkpoint)
     history: list[EpochMetricsType] = []
     steps = 0
 
     for epoch in range(config.epochs + 1):
-        # Epoch zero measures the randomly initialized decoder before any updates.
         if epoch:
             model.train()
             for batch in dataset.batches(config.batch_size, seed=config.seed + epoch - 1):
@@ -115,5 +133,5 @@ def pretrain(config: TrainingConfigType, *, on_epoch: Callable[[EpochMetricsType
         if on_epoch is not None:
             on_epoch(metrics)
 
-    plot_training(run.results_dir / "training.png", history)
+    plot_training(run.results_dir / "training.png", history, supervised=checkpoint is not None)
     return run

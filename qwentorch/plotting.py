@@ -10,12 +10,13 @@ from matplotlib.ticker import MaxNLocator, PercentFormatter
 from qwentorch.runs import EpochMetricsType, atomic_output
 
 
-def plot_training(path: Path, history: list[EpochMetricsType]) -> None:
+def plot_training(path: Path, history: list[EpochMetricsType], *, supervised: bool = False) -> None:
     """
-    Plot the untrained baseline and each completed epoch without opening a GUI window.
+    Plot the starting weights and each completed epoch without opening a GUI window.
     """
     figure = Figure(figsize=(10, 4.5), layout="constrained")
-    figure.suptitle("Next-token prediction on the training corpus", fontsize=15, weight="bold")
+    title = "Next-token prediction on instruction responses" if supervised else "Next-token prediction on the training corpus"
+    figure.suptitle(title, fontsize=15, weight="bold")
     epochs = [row.epoch for row in history]
     loss = figure.add_subplot(1, 2, 1)
     accuracy = figure.add_subplot(1, 2, 2)

@@ -12,6 +12,7 @@ from unicodedata import category
 import pytatui as tui
 
 from qwentorch.generate import generate
+from qwentorch.posttrain import POSTTRAIN_DEFAULTS, posttrain
 from qwentorch.runs import EpochMetricsType, list_checkpoints, load_checkpoint
 from qwentorch.train import TrainingConfigType, pretrain
 
@@ -135,19 +136,33 @@ class App:
 
         self._draw(title, "Ctrl-C Interrupt", render)
 
-    def _train(self) -> None:
-        config = TrainingConfigType()
+    def _train(self, checkpoint: Path | None = None) -> bool:
+        """
+        Return to the home menu after a completed run, or to the previous menu on cancellation.
+        """
+        if checkpoint is None:
+            config = TrainingConfigType()
+            title = "Pretrain"
+            description = f"Fresh tiny decoder on {config.device.upper()}"
+            default_dataset = "datasets/example.txt"
+            hint = "UTF-8 file or directory. Leave blank for the example."
+        else:
+            config = POSTTRAIN_DEFAULTS
+            title = "Fine-tune"
+            description = _single_line(f"{checkpoint.name}    {checkpoint.parent.name}")
+            default_dataset = "datasets/instructions.jsonl"
+            hint = "JSONL file of instruction and response pairs. Leave blank for the example."
         selected = 0
         while True:
             dataset = str(config.dataset) if config.dataset else ""
-            choices = ["Start training", f"Dataset    {dataset or 'datasets/example.txt'}", f"Epochs     {config.epochs}"]
-            choice = self._menu("Pretrain", f"Fresh tiny decoder on {config.device.upper()}", choices, selected)
+            choices = ["Start training", f"Dataset    {dataset or default_dataset}", f"Epochs     {config.epochs}"]
+            choice = self._menu(title, description, choices, selected)
             if choice is None:
-                return
+                return False
             selected = choice
             try:
                 if choice == 1:
-                    path = self._edit("Dataset", "UTF-8 file or directory. Leave blank for the example.", dataset)
+                    path = self._edit("Dataset", hint, dataset)
                     if path is not None:
                         config = replace(config, dataset=Path(path) if path else None)
                 elif choice == 2:
@@ -157,42 +172,52 @@ class App:
                             raise ValueError("Enter a positive whole number of epochs.")
                         config = replace(config, epochs=int(epochs))
                 else:
-                    self._pretrain(config)
-                    return
+                    self._run_training(config, checkpoint)
+                    return True
             except (ValueError, OSError, FloatingPointError) as error:
                 self._message("Training error", _single_line(str(error)))
 
-    def _pretrain(self, config: TrainingConfigType) -> None:
+    def _run_training(self, config: TrainingConfigType, checkpoint: Path | None) -> None:
+        title = "Training" if checkpoint is None else "Fine-tuning"
         columns = "Epoch   Steps      Loss   Accuracy"
         scores = []
 
         def on_epoch(row: EpochMetricsType) -> None:
             scores.append(f"{row.epoch:>5}  {row.steps:>6}  {row.loss:>8.4f}  {row.accuracy:>9.2%}")
             table = "\n".join(reversed(scores))
-            self._progress(f"Training   {row.epoch} / {config.epochs}", f"{columns}\n{table}")
+            self._progress(f"{title}   {row.epoch} / {config.epochs}", f"{columns}\n{table}")
 
-        self._progress("Training", "Scoring the untrained decoder…")
-        run = pretrain(config, on_epoch=on_epoch)
+        if checkpoint is None:
+            self._progress(title, "Scoring the untrained decoder…")
+            run = pretrain(config, on_epoch=on_epoch)
+        else:
+            self._progress(title, "Scoring the base decoder on the responses…")
+            run = posttrain(config, checkpoint=checkpoint, on_epoch=on_epoch)
         paths = f"Checkpoints   {run.model_dir}\nMetrics       {run.results_dir}/run.json\nGraph         {run.results_dir}/training.png"
         self._message("Training complete", "\n".join([paths, "", columns, *scores]))
 
-    def _prompt(self) -> None:
+    def _snapshots(self, *, fine_tune: bool) -> None:
+        title = "Fine-tune" if fine_tune else "Prompt"
         try:
             snapshots = list_checkpoints()
         except OSError as error:
             self._message("Snapshot error", _single_line(str(error)))
             return
         if not snapshots:
-            self._message("Prompt", "No snapshots in model/. Choose Pretrain to create one.")
+            self._message(title, "No snapshots in model/. Choose Pretrain to create one.")
             return
         choices = [f"{path.name}    {path.parent.name}" for path in snapshots]
         selected = 0
         prompt = ""
         while True:
-            choice = self._menu("Prompt", "Select a snapshot, newest run first", choices, selected)
+            choice = self._menu(title, "Select a snapshot, newest run first", choices, selected)
             if choice is None:
                 return
             selected = choice
+            if fine_tune:
+                if self._train(snapshots[choice]):
+                    return
+                continue
             try:
                 model = load_checkpoint(snapshots[choice])
                 while True:
@@ -213,14 +238,14 @@ class App:
     def run(self) -> None:
         selected = 0
         while True:
-            choice = self._menu("Tiny text decoder", "Train on local text or continue a prompt.", ["Pretrain", "Prompt a snapshot"], selected)
+            choice = self._menu("Tiny text decoder", "Train on local text or continue a prompt.", ["Pretrain", "Prompt a snapshot", "Fine-tune a snapshot"], selected)
             if choice is None:
                 continue
             selected = choice
             if choice == 0:
                 self._train()
             else:
-                self._prompt()
+                self._snapshots(fine_tune=choice == 2)
 
 
 def run_app() -> None:

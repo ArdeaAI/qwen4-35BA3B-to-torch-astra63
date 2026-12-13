@@ -116,3 +116,15 @@ def test_generated_controls_are_escaped_for_terminal_output(tmp_path: Path, monk
     monkeypatch.setattr("sys.argv", ["prompt", "👩‍💻", "--checkpoint", str(path), "--max-new-tokens", "1"])
     prompt()
     assert capsys.readouterr().out == "👩‍💻\\x1b\n"
+
+
+def test_compare_uses_the_same_text_and_generation_settings_for_both_snapshots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    base = tmp_path / "base.pt"
+    tuned = tmp_path / "tuned.pt"
+    save_checkpoint(base, _constant_decoder(65), epoch=4)
+    save_checkpoint(tuned, _constant_decoder(66), epoch=1)
+    monkeypatch.setattr("sys.argv", ["prompt", "Q?", "--checkpoint", str(tuned), "--compare", str(base), "--max-new-tokens", "2"])
+    prompt()
+    output = capsys.readouterr()
+    assert output.out.splitlines() == ["Base      Q?AA", "Selected  Q?BB"]
+    assert "base.pt" in output.err and "tuned.pt" in output.err
