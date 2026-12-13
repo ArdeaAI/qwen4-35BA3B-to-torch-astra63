@@ -1,6 +1,9 @@
 from importlib.metadata import distribution
 
+import pytest
 
-def test_app_entry_point_loads() -> None:
+
+@pytest.mark.parametrize("name", ["app", "train"])
+def test_entry_point_loads(name: str) -> None:
     scripts = distribution("qwen4-35ba3b-to-torch").entry_points.select(group="console_scripts")
-    assert callable(scripts["app"].load())
+    assert callable(scripts[name].load())

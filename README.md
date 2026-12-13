@@ -159,12 +159,37 @@ The main logits align directly with `batch.targets`. The first auxiliary predict
 For the full model, save [Qwen's pinned vocabulary](https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/c93e56b88723044caa5fb44d752795e41f7a0cc8/tiktoken.model) locally and pass `tokenizer=Qwen4Tokenizer(Path("datasets/tiktoken.model"))` to `TextDataset`.
 The tokenizer verifies the file's SHA-256 digest and treats special-token spellings in the source as ordinary text.
 
-### Running experiments
+### Pretraining the tiny text decoder
 
-Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
+From the repository root, run `uv run train` or `uv run poe train`. The default run starts from random weights and trains on `datasets/example.txt` for eight epochs on the CPU.
+An epoch is one pass through the story. The decoder sees up to four windows of 32 tokens at each optimizer step.
 
-- `data.py` turns material from `datasets/` into batches for `train.py` and `posttrain.py`.
-- `runs.py` manages snapshots in `model/` and metrics in `results/`. Both directories use the same run name. `plotting.py` turns those metrics into graphs.
-- `generate.py` uses a trained model to continue a prompt.
+```sh
+uv run train --dataset datasets/example.txt --name first-story --epochs 3
+uv run train --help
+```
+
+Use `--dataset` with your own file or directory. The seed controls initialization and the order of windows in each epoch.
+Use `--device mps` on an Apple GPU or `--device cuda` on a CUDA device.
+
+In [the training loop](qwentorch/train.py#L82), AdamW updates the weights using the sum of two [cross-entropy losses](qwentorch/train.py#L48).
+One scores the next token. The other scores the token after it, given the actual next token. A batch with no second target skips that loss.
+The discrete sparse indexer gets no gradient from these losses. The vision encoder stays outside this text-only run.
+
+Epoch zero shows how well the untrained model predicts the next token. After each epoch, [the scorer](qwentorch/train.py#L63) reads the same training text with the updated weights.
+It counts every real target once and ignores padding. Lower loss and higher accuracy show how well the model fits this corpus. Evaluating generalization would require separate text.
+
+### Inspecting a run
+
+[`create_run`](qwentorch/runs.py#L39) pairs two directories under a name such as `20261213_124735-first-story`. The slug defaults to the dataset name. A numeric suffix keeps runs separate if a name is already taken.
+
+| File | Contents |
+| --- | --- |
+| `model/<run>/epoch-0001.pt` | Decoder weights, configuration, tokenizer identity and epoch number. Each completed epoch gets its own snapshot. |
+| `results/<run>/run.json` | Run settings and per-epoch step count, scored token count, next-token loss and accuracy |
+| `results/<run>/training.png` | [Matplotlib graphs](qwentorch/plotting.py#L13) of loss and accuracy from epoch zero through the final epoch |
+
+Pass a snapshot path to [`load_checkpoint`](qwentorch/runs.py#L102) to restore the decoder in evaluation mode on the CPU. The snapshots omit optimizer state, so each `uv run train` starts a fresh experiment.
+Prompting, the terminal interface and supervised fine-tuning are planned in later phases.
 
 The root `datasets/`, `model/`, and `results/` directories are local and ignored by Git. Run `uv run poe devops` to lint, type-check, and run the [tests](tests/).

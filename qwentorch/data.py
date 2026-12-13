@@ -105,10 +105,10 @@ class TextDataset:
         self._boundary = config.eos_token_id
         self._windows: list[Tensor] = []
 
-        source = _example_path() if path is None else path
-        paths = sorted(file for file in source.glob("*.txt") if file.is_file()) if source.is_dir() else [source]
+        self.source = _example_path() if path is None else path
+        paths = sorted(file for file in self.source.glob("*.txt") if file.is_file()) if self.source.is_dir() else [self.source]
         if not paths:
-            raise ValueError(f"No .txt files found in {source}.")
+            raise ValueError(f"No .txt files found in {self.source}.")
         for document in paths:
             text = document.read_text(encoding="utf-8", newline="")
             if not text:
