@@ -2,6 +2,7 @@
 Connect the project's command-line entry points to the experiment workflows and terminal interface.
 """
 
+import sys
 from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser
 from pathlib import Path
 from unicodedata import category
@@ -71,7 +72,15 @@ def prompt() -> None:
 
 
 def main() -> None:
-    print("Hello world!")
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise SystemExit("The app needs an interactive terminal. Use 'uv run train' or 'uv run prompt' for scripts.")
+
+    try:
+        from qwentorch.tui import run_app
+
+        run_app()
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
 
 
 if __name__ == "__main__":

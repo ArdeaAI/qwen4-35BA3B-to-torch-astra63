@@ -11,6 +11,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = [
     "matplotlib",
     "poethepoet",
+    "pytatui",
     "pytest",
     "rich",
     "ruff",
@@ -31,6 +32,7 @@ train = "qwentorch.main:train"
 # uv run poe devops
 
 [tool.poe.tasks]
+app = "app"
 prompt = "prompt"
 train = "train"
 lint = "ruff check ."

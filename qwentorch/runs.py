@@ -122,9 +122,9 @@ def load_checkpoint(path: Path) -> TextDecoder:
     return model.eval()
 
 
-def latest_checkpoint() -> Path:
+def list_checkpoints() -> list[Path]:
     """
-    Select the highest numbered epoch in the newest timestamped run containing a snapshot.
+    Group snapshots by run, newest run first and highest numbered epoch first within each run.
     """
     candidates = []
     for directory in Path("model").glob("*"):
@@ -136,12 +136,17 @@ def latest_checkpoint() -> Path:
             if match and path.is_file():
                 epochs.append((int(match[1]), path))
         if epochs:
-            _, latest = max(epochs)
+            snapshots = [path for _, path in sorted(epochs, reverse=True)]
             # Runs can share a timestamp down to the second.
-            candidates.append((directory.name[:15], latest.stat().st_mtime_ns, latest))
-    if not candidates:
+            candidates.append((directory.name[:15], snapshots[0].stat().st_mtime_ns, snapshots))
+    return [path for _, _, snapshots in sorted(candidates, reverse=True) for path in snapshots]
+
+
+def latest_checkpoint() -> Path:
+    snapshots = list_checkpoints()
+    if not snapshots:
         raise FileNotFoundError("No snapshots found under model/. Run 'uv run train' first or specify --checkpoint.")
-    return max(candidates)[2]
+    return snapshots[0]
 
 
 def save_report(run: RunType, settings: dict[str, object], history: list[EpochMetricsType]) -> None:

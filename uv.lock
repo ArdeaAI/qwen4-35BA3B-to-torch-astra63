@@ -686,6 +686,22 @@ wheels = [
 ]
 
 [[package]]
+name = "pytatui"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4b/98/23c132222e9fcb62875db8bc282797efa5525978bbd0e5f8d5f463e2099c/pytatui-1.0.0.tar.gz", hash = "sha256:1bc1bba9d9dc51bc7d5ae61455fa287cf29ee5640c2e1ade9aada6fed6d2cb88", size = 1466456, upload-time = "2026-11-16T00:36:35.356Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/21/a4/87a09a25062b77858f049f676263c017263c4522ff87dd58d03fe1e0546c/pytatui-1.0.0-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:27551b640a08ad1ffbf08fb53308baced6c6a87dc86b11cbb2bd122324aecac6", size = 1350175, upload-time = "2026-11-16T00:36:22.578Z" },
+    { url = "https://files.pythonhosted.org/packages/01/ac/99037b3f9127e51dad0d40cec530a94bbc17a1451f87e657a90b5e5bb8fb/pytatui-1.0.0-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:bc552ed7805babfc5b8d479517418d59d6ec9618ee68895bf56c58c4400dba87", size = 1264412, upload-time = "2026-11-16T00:36:24.249Z" },
+    { url = "https://files.pythonhosted.org/packages/65/19/37b1e785e23ef1847a5c15e5f5cdc64a8f540d1927237ab42dcde8b2a682/pytatui-1.0.0-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:4a0d6010b31edfe3d6c35d3abd844c25434272c04fa2c54dbf9ef45cd76d7337", size = 1302408, upload-time = "2026-11-16T00:36:26.055Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/f4/08f5f511b1c85e121a00f21d17dbe342e3e26b2d6cf3fd4375186099077a/pytatui-1.0.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:a4c14f80a3cd66c5a5926053c37ff1ed75bc0f388b1513675a023743a8e6f073", size = 1353787, upload-time = "2026-11-16T00:36:27.606Z" },
+    { url = "https://files.pythonhosted.org/packages/07/82/21e8ab181d3b170bd671dc4da484836717be677c8b73b65ab27c2bd6b500/pytatui-1.0.0-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:4da4324227e78e90d88ebffb7e5c36a42493aba04aedd6d99de86b17df68a998", size = 1475841, upload-time = "2026-11-16T00:36:29.151Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/ec/6fc1d27e6801b25ece62a5eb2d69d5ad87611bcb2eec1d386d4d6c27594e/pytatui-1.0.0-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:a78bd3770a250e3980284e675031c998ffd65feadb991cd16a5d1eb063820ea8", size = 1569345, upload-time = "2026-11-16T00:36:30.685Z" },
+    { url = "https://files.pythonhosted.org/packages/14/7d/039fe0b74db577b7c56a723d4ec161b4a78d214857c661131814cd2af460/pytatui-1.0.0-cp310-abi3-win_amd64.whl", hash = "sha256:f2727abbf76d2b20ed02b5b2fedf19d1dd06de744b2669ed89ed562e9626cae1", size = 1370629, upload-time = "2026-11-16T00:36:32.181Z" },
+    { url = "https://files.pythonhosted.org/packages/23/17/e92162f27da79b7fb8af89f98e7032b141a1d9277d1dc2461c46ece2a058/pytatui-1.0.0-cp310-abi3-win_arm64.whl", hash = "sha256:d8b1f333856811dfd58b48202fa85e9f8bc9bc5529c672a05c83ce0eba6654b0", size = 1281590, upload-time = "2026-11-16T00:36:33.676Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -746,6 +762,7 @@ source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },
     { name = "poethepoet" },
+    { name = "pytatui" },
     { name = "pytest" },
     { name = "rich" },
     { name = "ruff" },
@@ -758,6 +775,7 @@ dependencies = [
 requires-dist = [
     { name = "matplotlib" },
     { name = "poethepoet" },
+    { name = "pytatui" },
     { name = "pytest" },
     { name = "rich" },
     { name = "ruff" },

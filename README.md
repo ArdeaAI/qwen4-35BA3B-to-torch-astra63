@@ -11,7 +11,17 @@ We want to use `uv` and `poethepoet` for running scripts so that I can either ru
 
 ## Project map
 
-The modules below lay out the planned implementation. For now, `uv run app` prints a greeting.
+### Trying a training run in the terminal
+
+Run `uv run app` or `uv run poe app` in an interactive terminal. The [app](qwentorch/tui.py#L26) renders inline with [PyTatui](https://pypi.org/project/pytatui/), the Python bindings for Ratatui. It leaves mouse selection and scrolling to the terminal.
+
+1. Choose **Pretrain**. Keep the example story or edit **Dataset** to point to a UTF-8 file or a directory of `.txt` files. Choose **Start training** to run the selected number of epochs on the CPU.
+2. Compare loss and accuracy against epoch zero. Press Backspace to return to the main menu.
+3. Choose **Prompt a snapshot** and select an epoch. Type `At dawn the red train` and press Enter. Press Backspace to try the same prompt with another epoch, or Enter to edit it.
+
+Use ↑ and ↓ to move or scroll, Enter or Space to select, Backspace to go back, and `q` to quit.
+While editing, ← and → move the cursor, Backspace deletes, Esc cancels, and spaces and `q` are ordinary text.
+Ctrl-C interrupts the app, including during training. Snapshots from completed epochs stay on disk.
 
 ### Walking through the model
 
@@ -200,7 +210,7 @@ uv run prompt "At dawn the red train" --max-new-tokens 20
 uv run prompt "At dawn the red train" --temperature 0.7 --top-k 5 --seed 7
 ```
 
-The [prompt command](qwentorch/main.py#L45) prints the prompt and continuation to standard output and the checkpoint path to standard error.
+The [prompt command](qwentorch/main.py#L46) prints the prompt and continuation to standard output and the checkpoint path to standard error.
 It selects the [highest numbered epoch in the newest run with a snapshot](qwentorch/runs.py#L125). To compare epochs, pass `--checkpoint` with the path to a specific `.pt` file.
 
 [`generate`](qwentorch/generate.py#L54) reads the scores at the last position, appends one byte, and runs the decoder again with the most recent 512 tokens.
