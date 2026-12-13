@@ -102,6 +102,35 @@ print(output.mtp_logits[0].shape)  # [1, 3, 261]
 Each additional step reuses the auxiliary layer and consumes one more known token. By default, `mtp_steps=0` runs only the main decoder.
 The [loss example](tests/test_decoder.py#L14) drops the last prediction from each output because its target falls beyond the input sequence.
 
+### Following an image into the decoder
+
+The tiny [vision encoder](qwentorch/model/vision.py) divides a 16 by 24 image into four rows of six patches, each 4 by 4 pixels.
+It duplicates the image to fill the two frames that the 3D convolution reads together.
+Each patch can attend to all 24 patches. The [merger](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L1793-L1806) then combines each 2 by 2 square into one vector, leaving two rows of three vectors.
+
+[`Qwen4Model`](qwentorch/model/multimodal.py) replaces six image placeholders with those vectors. The decoder still uses the original IDs for its n-grams.
+The [position test](tests/test_multimodal.py#L15) shows how time, row, and column coordinates let the next text token resume just beyond the grid.
+
+```python
+import torch
+
+from qwentorch.model.config import TINY_CONFIG
+from qwentorch.model.multimodal import Qwen4Model
+
+config = TINY_CONFIG
+model = Qwen4Model(config)
+image = torch.randn(3, 16, 24)
+placeholders = [config.image_token_id] * 6
+tokens = torch.tensor([[config.vision_start_token_id, *placeholders, config.vision_end_token_id, 65]])
+output = model(tokens, media=[image])
+print(output.logits.shape)  # [1, 9, 261]
+```
+
+Pass prepared floating-point tensors in the order they appear across the batch. Images use `[channels, height, width]` and videos use `[frames, channels, height, width]`.
+Both spatial dimensions must be multiples of 8 for the tiny model or 32 for the full model.
+For a video, give each pair of frames its own [group of video placeholders](tests/test_multimodal.py#L49), separated by text or vision boundary tokens.
+The encoder repeats the last frame if the frame count is odd.
+
 ### Running experiments
 
 Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.

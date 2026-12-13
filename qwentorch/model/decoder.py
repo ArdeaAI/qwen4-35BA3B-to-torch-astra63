@@ -83,9 +83,18 @@ class TextDecoder(nn.Module):
         self.mtp = MultiTokenPrediction(config, mtp_layers) if mtp_layers else None
         self.mtp_embedding = token_embedding(config) if mtp_layers and config.mtp_use_dedicated_embeddings else None
 
-    def forward(self, input_ids: Tensor, *, attention_mask: Tensor | None = None, mtp_steps: int = 0) -> TextOutputType:
+    def forward(
+        self,
+        input_ids: Tensor,
+        *,
+        attention_mask: Tensor | None = None,
+        mtp_steps: int = 0,
+        inputs_embeds: Tensor | None = None,
+        position_ids: Tensor | None = None,
+    ) -> TextOutputType:
         """
         Score integer token IDs of shape [batch, length]. A zero in the attention mask marks padding.
+        With visual embeddings, the original token IDs still supply the n-grams for per-layer embeddings.
 
         At position t the main logits predict token t+1. Auxiliary step k consumes token t+k
         and predicts t+k+1, so its output has length minus k positions.
@@ -104,8 +113,13 @@ class TextDecoder(nn.Module):
         if mtp_steps and self.mtp is None:
             raise ValueError("mtp_steps requires at least one MTP layer.")
 
-        embeddings = self.embed_tokens(input_ids)
-        position_ids = torch.arange(length, device=input_ids.device).unsqueeze(0)
+        embeddings = self.embed_tokens(input_ids) if inputs_embeds is None else inputs_embeds
+        if embeddings.shape != (batch, length, self.config.hidden_size):
+            raise ValueError("Expected one text-width embedding per token.")
+        if position_ids is None:
+            position_ids = torch.arange(length, device=input_ids.device).unsqueeze(0)
+        elif position_ids.shape not in ((batch, length), (3, batch, length)):
+            raise ValueError("Expected text or three-axis positions matching the token IDs.")
         position_embeddings = self.rotary(position_ids)
         streams = embeddings.repeat(1, 1, self.config.hc_count)
         for layer in self.layers:
