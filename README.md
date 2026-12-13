@@ -69,6 +69,14 @@ Each query ranks the completed blocks. Attention reads individual keys and value
 In the [tiny example](tests/test_attention.py#L32), token 35 can see eight complete blocks and three more tokens. At token 36 the ninth block is complete, so the indexer picks eight of the nine blocks and attention reads 32 tokens.
 Ties favor earlier blocks. The [reference selection rule](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L1180-L1243) returns integer positions, so the attention loss alone cannot train the indexer's ranking weights.
 
+### How a token reaches its experts
+
+The [router](qwentorch/model/experts.py) picks eight of 256 experts per token in the full model and two of eight in the tiny model.
+In the [three-expert test](tests/test_experts.py#L12), the router gives one token probabilities of 60%, 30%, and 10%. Keeping the top two leaves 90% of the original probability, so their weights become `60/90 = 2/3` and `30/90 = 1/3`.
+
+The layer groups tokens by their selected experts, runs each group through its expert's SwiGLU projections, and adds the weighted results back in token order.
+Every token also passes through a [shared expert](https://github.com/huggingface/transformers/blob/228fb4590c2bb124b01671631881fe1e2b120884/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L724-L743). A separate sigmoid gate decides how much of that output to add.
+
 ### Running experiments
 
 Under [`qwentorch/`](qwentorch/), `main.py` and `tui.py` provide command-line and terminal access to the same workflows.
