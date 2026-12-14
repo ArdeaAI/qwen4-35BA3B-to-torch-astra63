@@ -2,6 +2,7 @@
 Use Gated DeltaNet to update a recurrent state as the decoder processes each token.
 """
 
+from dataclasses import dataclass
 from math import sqrt
 
 import torch
@@ -12,7 +13,16 @@ from qwentorch.model.config import TextConfigType
 from qwentorch.model.layers import GatedRMSNorm, activation, projection
 
 
-def _unit_length(vectors: Tensor) -> Tensor:
+@dataclass(frozen=True)
+class DeltaInputsType:
+    query: Tensor
+    key: Tensor
+    value: Tensor
+    log_retention: Tensor
+    write_rate: Tensor
+
+
+def unit_length(vectors: Tensor) -> Tensor:
     values = vectors.float()
     return values * torch.rsqrt(values.square().sum(dim=-1, keepdim=True) + 1e-6)
 
@@ -37,8 +47,8 @@ def gated_delta_rule(query: Tensor, key: Tensor, value: Tensor, retention: Tenso
 
     # Each query and key is shared by a consecutive group of value heads.
     group_size = value_heads // key_heads
-    queries = _unit_length(query).repeat_interleave(group_size, dim=2) / sqrt(key_width)
-    keys = _unit_length(key).repeat_interleave(group_size, dim=2)
+    queries = unit_length(query).repeat_interleave(group_size, dim=2) / sqrt(key_width)
+    keys = unit_length(key).repeat_interleave(group_size, dim=2)
     state = value.new_zeros((batch, value_heads, key_width, value_width), dtype=torch.float32)
 
     outputs = []
@@ -88,14 +98,10 @@ class GatedDeltaNet(nn.Module):
         self.norm = GatedRMSNorm(config)
         self.output = projection(value_width, config.hidden_size, config)
 
-    def forward(self, inputs: Tensor, *, attention_mask: Tensor | None = None) -> Tensor:
-        if inputs.ndim != 3 or inputs.shape[1] == 0 or inputs.shape[-1] != self.qkv.in_features:
-            raise ValueError(f"Expected a nonempty sequence of shape [batch, length, {self.qkv.in_features}].")
-        if attention_mask is not None:
-            if attention_mask.shape != inputs.shape[:2]:
-                raise ValueError("Expected an attention mask of shape [batch, length].")
-            inputs = inputs.masked_fill(~attention_mask.bool().unsqueeze(-1), 0)
-
+    def project(self, inputs: Tensor) -> DeltaInputsType:
+        """
+        Project already masked inputs. Keep log retention available before exponentiation.
+        """
         # Only the query, key, and value paths see the causal convolution.
         channels = self.qkv(inputs).transpose(1, 2)
         padded = functional.pad(channels, (self.convolution.kernel_size[0] - 1, 0))
@@ -104,13 +110,23 @@ class GatedDeltaNet(nn.Module):
 
         # Positive time steps and decay rates keep the retention factor between zero and one.
         elapsed = functional.softplus(self.time_step(inputs).float() + self.time_bias.float())
-        retention = torch.exp(-self.log_decay_rate.float().exp() * elapsed)
-        output = gated_delta_rule(
+        return DeltaInputsType(
             query.unflatten(-1, self.key_shape),
             key.unflatten(-1, self.key_shape),
             value.unflatten(-1, self.value_shape),
-            retention,
+            -self.log_decay_rate.float().exp() * elapsed,
             self.write_gate(inputs).sigmoid(),
         )
+
+    def forward(self, inputs: Tensor, *, attention_mask: Tensor | None = None) -> Tensor:
+        if inputs.ndim != 3 or inputs.shape[1] == 0 or inputs.shape[-1] != self.qkv.in_features:
+            raise ValueError(f"Expected a nonempty sequence of shape [batch, length, {self.qkv.in_features}].")
+        if attention_mask is not None:
+            if attention_mask.shape != inputs.shape[:2]:
+                raise ValueError("Expected an attention mask of shape [batch, length].")
+            inputs = inputs.masked_fill(~attention_mask.bool().unsqueeze(-1), 0)
+
+        terms = self.project(inputs)
+        output = gated_delta_rule(terms.query, terms.key, terms.value, terms.log_retention.exp(), terms.write_rate)
         gate = self.output_gate(inputs).unflatten(-1, self.value_shape)
         return self.output(self.norm(output, gate).flatten(-2))
